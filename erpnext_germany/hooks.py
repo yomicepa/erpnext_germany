@@ -107,6 +107,9 @@ before_uninstall = "erpnext_germany.uninstall.before_uninstall"
 # Hook on document methods and events
 
 doc_events = {
+	"Company": {
+		"on_update": "erpnext_germany.custom.company.on_update",
+	},
 	"Quotation": {
 		"on_trash": "erpnext_germany.custom.sales.on_trash",
 	},
