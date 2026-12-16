@@ -55,11 +55,31 @@ def get_chart_of_accounts(doc) -> str | None:
 	"""Return the chart that decides the defaults.
 
 	A company copied from an existing company has no chart of its own, so use the chart of the source.
+	If the source is a copy itself, follow ``existing_company`` up the chain until a company with a
+	chart is found. Loops (and a missing chain end) end the search with ``None``.
 	"""
-	if doc.get("create_chart_of_accounts_based_on") == "Existing Company" and doc.get("existing_company"):
-		return frappe.db.get_value("Company", doc.get("existing_company"), "chart_of_accounts")
+	visited = {doc.get("name")}
 
-	return doc.get("chart_of_accounts")
+	while doc:
+		if doc.get("chart_of_accounts"):
+			return doc.get("chart_of_accounts")
+
+		source = doc.get("existing_company")
+		if doc.get("create_chart_of_accounts_based_on") != "Existing Company" or not source:
+			return None
+
+		if source in visited:
+			return None
+		visited.add(source)
+
+		doc = frappe.db.get_value(
+			"Company",
+			source,
+			["name", "chart_of_accounts", "create_chart_of_accounts_based_on", "existing_company"],
+			as_dict=True,
+		)
+
+	return None
 
 
 def get_expected_party_accounts(doc) -> dict[str, str | None]:

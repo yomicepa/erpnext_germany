@@ -1,9 +1,16 @@
 # Copyright (c) 2026, ALYF GmbH and Contributors
 # See license.txt
 
-import frappe
+from unittest.mock import patch
 
-from erpnext_germany.custom.company import check_default_party_accounts
+import frappe
+from erpnext.setup.doctype.company.company import Company
+
+from erpnext_germany.custom.company import (
+	check_default_party_accounts,
+	get_chart_of_accounts,
+	get_expected_party_accounts,
+)
 from erpnext_germany.tests.utils import ERPNextGermanyTestSuite
 
 SKR03 = "SKR03 mit Kontonummern"
@@ -105,3 +112,82 @@ class TestCompanyDefaultAccounts(ERPNextGermanyTestSuite):
 			existing_company=source.name,
 		)
 		self.assert_party_defaults(copy, "1200", "3300")
+
+	def test_copy_of_copy_is_fixed_and_reported(self):
+		source = get_or_create_company("_Test SKR04 Chain Source GmbH", "_TCS", SKR04)
+		copy = get_or_create_company(
+			"_Test SKR04 Chain Copy GmbH",
+			"_TCC",
+			create_chart_of_accounts_based_on="Existing Company",
+			existing_company=source.name,
+		)
+		copy_of_copy = get_or_create_company(
+			"_Test SKR04 Chain Copy Copy GmbH",
+			"_TC2",
+			create_chart_of_accounts_based_on="Existing Company",
+			existing_company=copy.name,
+		)
+		self.assertIsNone(copy_of_copy.chart_of_accounts)
+		self.assert_party_defaults(copy_of_copy, "1200", "3300")
+
+		advance_payments = frappe.db.get_value(
+			"Account", {"company": copy_of_copy.name, "account_number": "3250"}, "name"
+		)
+		copy_of_copy.default_receivable_account = advance_payments
+		copy_of_copy.save()
+
+		rows = [
+			row
+			for row in check_default_party_accounts()
+			if row["company"] == copy_of_copy.name and row["field"] == "default_receivable_account"
+		]
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0]["chart"], SKR04)
+
+	def test_chart_lookup_stops_on_loops(self):
+		first = get_or_create_company("_Test SKR04 Loop A GmbH", "_TLA", SKR04)
+		second = get_or_create_company(
+			"_Test SKR04 Loop B GmbH",
+			"_TLB",
+			create_chart_of_accounts_based_on="Existing Company",
+			existing_company=first.name,
+		)
+		# build a loop A -> B -> A by hand
+		first.chart_of_accounts = None
+		first.create_chart_of_accounts_based_on = "Existing Company"
+		first.existing_company = second.name
+
+		self.assertIsNone(get_chart_of_accounts(first))
+
+	def test_missing_expected_account_changes_nothing(self):
+		"""Disable 1200 right after ERPNext created the chart, i.e. before our hook runs."""
+
+		def create_default_accounts_and_disable_1200(company_doc):
+			create_default_accounts(company_doc)
+			frappe.db.set_value(
+				"Account", {"company": company_doc.name, "account_number": "1200"}, "disabled", 1
+			)
+			# make ERPNext's pick deterministic: 3250 "Erhaltene Anzahlungen", as in the lab
+			company_doc.db_set(
+				"default_receivable_account",
+				frappe.db.get_value(
+					"Account", {"company": company_doc.name, "account_number": "3250"}, "name"
+				),
+			)
+
+		create_default_accounts = Company.create_default_accounts
+		with patch.object(Company, "create_default_accounts", create_default_accounts_and_disable_1200):
+			company = get_or_create_company("_Test SKR04 Disabled GmbH", "_TSD", SKR04)
+
+		company.reload()
+		# 1200 is disabled: the hook leaves ERPNext's receivable alone and does not fail ...
+		self.assertEqual(get_account_number(company.default_receivable_account), "3250")
+		# ... while the payable, whose account exists, is still corrected
+		self.assertEqual(get_account_number(company.default_payable_account), "3300")
+
+	def test_standard_chart_is_untouched(self):
+		company = get_or_create_company("_Test Standard Chart GmbH", "_TSC1", "Standard")
+		company.reload()
+		self.assertEqual(company.default_receivable_account, f"Debtors - {company.abbr}")
+		self.assertEqual(company.default_payable_account, f"Creditors - {company.abbr}")
+		self.assertEqual(get_expected_party_accounts(company), {})
