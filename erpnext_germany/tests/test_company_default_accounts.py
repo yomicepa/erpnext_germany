@@ -52,47 +52,47 @@ class TestCompanyDefaultAccounts(ERPNextGermanyTestSuite):
 		self.assertEqual(get_account_number(company.default_payable_account), payable)
 
 	def test_skr04_defaults(self):
-		company = get_or_create_company("_Test SKR04 GmbH", "_TS4", SKR04)
+		company = get_or_create_company("_Test SKR04 GmbH", "GDA01", SKR04)
 		self.assert_party_defaults(company, "1200", "3300")
 
 	def test_skr03_defaults(self):
-		company = get_or_create_company("_Test SKR03 GmbH", "_TS3", SKR03)
+		company = get_or_create_company("_Test SKR03 GmbH", "GDA02", SKR03)
 		self.assert_party_defaults(company, "1410", "1610")
 
 	def test_user_change_is_kept_and_reported(self):
-		company = get_or_create_company("_Test SKR04 Keep GmbH", "_TSK", SKR04)
+		company = get_or_create_company("_Test SKR04 Keep GmbH", "GDA03", SKR04)
 		self.assert_party_defaults(company, "1200", "3300")
 
-		# 3250 is "Erhaltene Anzahlungen", typed Receivable
-		advance_payments = frappe.db.get_value(
-			"Account", {"company": company.name, "account_number": "3250"}, "name"
+		# a user picks another valid payable account (3500, typed Payable) and saves the company
+		other_payables = frappe.db.get_value(
+			"Account", {"company": company.name, "account_number": "3500"}, "name"
 		)
-		company.default_receivable_account = advance_payments
+		company.default_payable_account = other_payables
 		company.save()
 		company.reload()
-		self.assertEqual(company.default_receivable_account, advance_payments)
+		self.assertEqual(company.default_payable_account, other_payables)
 
 		rows = check_default_party_accounts()
 		matching = [
 			row
 			for row in rows
-			if row["company"] == company.name and row["field"] == "default_receivable_account"
+			if row["company"] == company.name and row["field"] == "default_payable_account"
 		]
 		self.assertEqual(len(matching), 1)
-		self.assertEqual(matching[0]["current"], advance_payments)
-		self.assertEqual(get_account_number(matching[0]["expected"]), "1200")
+		self.assertEqual(matching[0]["current"], other_payables)
+		self.assertEqual(get_account_number(matching[0]["expected"]), "3300")
 
-		# the payable default is still correct and is not reported
+		# the receivable default is still correct and is not reported
 		self.assertFalse(
 			[
 				row
 				for row in rows
-				if row["company"] == company.name and row["field"] == "default_payable_account"
+				if row["company"] == company.name and row["field"] == "default_receivable_account"
 			]
 		)
 
 	def test_check_does_not_change_anything(self):
-		company = get_or_create_company("_Test SKR03 Check GmbH", "_TSC", SKR03)
+		company = get_or_create_company("_Test SKR03 Check GmbH", "GDA05", SKR03)
 		wage_payables = frappe.db.get_value(
 			"Account", {"company": company.name, "account_number": "1740"}, "name"
 		)
@@ -104,51 +104,51 @@ class TestCompanyDefaultAccounts(ERPNextGermanyTestSuite):
 		self.assertEqual(company.default_payable_account, wage_payables)
 
 	def test_copied_company_gets_defaults_of_source_chart(self):
-		source = get_or_create_company("_Test SKR04 Source GmbH", "_TSS", SKR04)
+		source = get_or_create_company("_Test SKR04 Source GmbH", "GDA06", SKR04)
 		copy = get_or_create_company(
 			"_Test SKR04 Copy GmbH",
-			"_TSX",
+			"GDA07",
 			create_chart_of_accounts_based_on="Existing Company",
 			existing_company=source.name,
 		)
 		self.assert_party_defaults(copy, "1200", "3300")
 
 	def test_copy_of_copy_is_fixed_and_reported(self):
-		source = get_or_create_company("_Test SKR04 Chain Source GmbH", "_TCS", SKR04)
+		source = get_or_create_company("_Test SKR04 Chain Source GmbH", "GDA08", SKR04)
 		copy = get_or_create_company(
 			"_Test SKR04 Chain Copy GmbH",
-			"_TCC",
+			"GDA09",
 			create_chart_of_accounts_based_on="Existing Company",
 			existing_company=source.name,
 		)
 		copy_of_copy = get_or_create_company(
 			"_Test SKR04 Chain Copy Copy GmbH",
-			"_TC2",
+			"GDA10",
 			create_chart_of_accounts_based_on="Existing Company",
 			existing_company=copy.name,
 		)
 		self.assertIsNone(copy_of_copy.chart_of_accounts)
 		self.assert_party_defaults(copy_of_copy, "1200", "3300")
 
-		advance_payments = frappe.db.get_value(
-			"Account", {"company": copy_of_copy.name, "account_number": "3250"}, "name"
+		other_payables = frappe.db.get_value(
+			"Account", {"company": copy_of_copy.name, "account_number": "3500"}, "name"
 		)
-		copy_of_copy.default_receivable_account = advance_payments
+		copy_of_copy.default_payable_account = other_payables
 		copy_of_copy.save()
 
 		rows = [
 			row
 			for row in check_default_party_accounts()
-			if row["company"] == copy_of_copy.name and row["field"] == "default_receivable_account"
+			if row["company"] == copy_of_copy.name and row["field"] == "default_payable_account"
 		]
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(rows[0]["chart"], SKR04)
 
 	def test_chart_lookup_stops_on_loops(self):
-		first = get_or_create_company("_Test SKR04 Loop A GmbH", "_TLA", SKR04)
+		first = get_or_create_company("_Test SKR04 Loop A GmbH", "GDA11", SKR04)
 		second = get_or_create_company(
 			"_Test SKR04 Loop B GmbH",
-			"_TLB",
+			"GDA12",
 			create_chart_of_accounts_based_on="Existing Company",
 			existing_company=first.name,
 		)
@@ -177,7 +177,7 @@ class TestCompanyDefaultAccounts(ERPNextGermanyTestSuite):
 
 		create_default_accounts = Company.create_default_accounts
 		with patch.object(Company, "create_default_accounts", create_default_accounts_and_disable_1200):
-			company = get_or_create_company("_Test SKR04 Disabled GmbH", "_TSD", SKR04)
+			company = get_or_create_company("_Test SKR04 Disabled GmbH", "GDA13", SKR04)
 
 		company.reload()
 		# 1200 is disabled: the hook leaves ERPNext's receivable alone and does not fail ...
@@ -191,10 +191,10 @@ class TestCompanyDefaultAccounts(ERPNextGermanyTestSuite):
 		ERPNext's ``validate_coa_input`` keeps chart "Standard", then ``set_chart_of_accounts`` switches
 		the company to "Existing Company" with the parent as source, so the accounts come from SKR04.
 		"""
-		parent = get_or_create_company("_Test SKR04 Parent GmbH", "_TSP", SKR04, is_group=1)
+		parent = get_or_create_company("_Test SKR04 Parent GmbH", "GDA14", SKR04, is_group=1)
 		child = get_or_create_company(
 			"_Test SKR04 Child GmbH",
-			"_TSH",
+			"GDA15",
 			"Standard",
 			parent_company=parent.name,
 		)
@@ -217,7 +217,7 @@ class TestCompanyDefaultAccounts(ERPNextGermanyTestSuite):
 
 		create_default_accounts = Company.create_default_accounts
 		with patch.object(Company, "create_default_accounts", create_default_accounts_and_remember):
-			company = get_or_create_company("_Test Standard Chart GmbH", "_TSC1", "Standard")
+			company = get_or_create_company("_Test Standard Chart GmbH", "GDA04", "Standard")
 
 		company.reload()
 		self.assertTrue(picked)
