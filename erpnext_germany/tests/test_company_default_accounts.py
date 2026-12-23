@@ -185,9 +185,42 @@ class TestCompanyDefaultAccounts(ERPNextGermanyTestSuite):
 		# ... while the payable, whose account exists, is still corrected
 		self.assertEqual(get_account_number(company.default_payable_account), "3300")
 
+	def test_company_with_parent_inserted_by_api(self):
+		"""Inserted server-side with a parent company but without "Existing Company".
+
+		ERPNext's ``validate_coa_input`` keeps chart "Standard", then ``set_chart_of_accounts`` switches
+		the company to "Existing Company" with the parent as source, so the accounts come from SKR04.
+		"""
+		parent = get_or_create_company("_Test SKR04 Parent GmbH", "_TSP", SKR04, is_group=1)
+		child = get_or_create_company(
+			"_Test SKR04 Child GmbH",
+			"_TSH",
+			"Standard",
+			parent_company=parent.name,
+		)
+		self.assert_party_defaults(child, "1200", "3300")
+
 	def test_standard_chart_is_untouched(self):
-		company = get_or_create_company("_Test Standard Chart GmbH", "_TSC1", "Standard")
+		"""The hook must leave ERPNext's own pick alone on a chart it doesn't map."""
+		picked = {}
+
+		def create_default_accounts_and_remember(company_doc):
+			create_default_accounts(company_doc)
+			picked.update(
+				frappe.db.get_value(
+					"Company",
+					company_doc.name,
+					["default_receivable_account", "default_payable_account"],
+					as_dict=True,
+				)
+			)
+
+		create_default_accounts = Company.create_default_accounts
+		with patch.object(Company, "create_default_accounts", create_default_accounts_and_remember):
+			company = get_or_create_company("_Test Standard Chart GmbH", "_TSC1", "Standard")
+
 		company.reload()
-		self.assertEqual(company.default_receivable_account, f"Debtors - {company.abbr}")
-		self.assertEqual(company.default_payable_account, f"Creditors - {company.abbr}")
+		self.assertTrue(picked)
+		self.assertEqual(company.default_receivable_account, picked["default_receivable_account"])
+		self.assertEqual(company.default_payable_account, picked["default_payable_account"])
 		self.assertEqual(get_expected_party_accounts(company), {})

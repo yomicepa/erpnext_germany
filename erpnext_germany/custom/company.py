@@ -54,19 +54,18 @@ def on_update(doc, event: str | None = None) -> None:
 def get_chart_of_accounts(doc) -> str | None:
 	"""Return the chart that decides the defaults.
 
-	A company copied from an existing company has no chart of its own, so use the chart of the source.
-	If the source is a copy itself, follow ``existing_company`` up the chain until a company with a
-	chart is found. Loops (and a missing chain end) end the search with ``None``.
+	A company built from an existing company gets the accounts of that source, whatever its own
+	``chart_of_accounts`` says (ERPNext's ``validate_coa_input`` can leave "Standard" there when the
+	company is inserted with a ``parent_company`` but without "Existing Company"; ``set_chart_of_accounts``
+	then switches it to the parent). So follow ``existing_company`` first, up the chain, until a company
+	that was built from a chart is found. Loops (and a missing chain end) end the search with ``None``.
 	"""
 	visited = {doc.get("name")}
 
 	while doc:
-		if doc.get("chart_of_accounts"):
-			return doc.get("chart_of_accounts")
-
 		source = doc.get("existing_company")
 		if doc.get("create_chart_of_accounts_based_on") != "Existing Company" or not source:
-			return None
+			return doc.get("chart_of_accounts") or None
 
 		if source in visited:
 			return None
