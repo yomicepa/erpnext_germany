@@ -169,11 +169,13 @@ def check_default_party_accounts() -> list[dict]:
 
 
 def fix_default_party_accounts(company: str) -> dict[str, str]:
-	"""Set the expected default receivable / payable accounts on ONE company and commit.
+	"""Set the expected default receivable / payable accounts on ONE company.
 
 	Must never be called automatically (not from a patch, hook, scheduler or install). Run it by hand:
 		bench --site <site> execute erpnext_germany.custom.company.fix_default_party_accounts \
 			--kwargs "{'company': 'My GmbH'}"
+
+	``bench execute`` commits after the call, so this function doesn't commit itself.
 
 	This does not move existing bookings (GL Entries stay on their accounts) and does not change the
 	Party Account rows on customers, suppliers or their groups.
@@ -190,5 +192,4 @@ def fix_default_party_accounts(company: str) -> dict[str, str]:
 	for fieldname, account in changes.items():
 		doc.db_set(fieldname, account)
 
-	frappe.db.commit()
 	return changes
